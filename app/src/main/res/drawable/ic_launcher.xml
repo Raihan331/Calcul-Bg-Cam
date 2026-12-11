@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Dark Background -->
+    <path
+        android:fillColor="#1E1E1E"
+        android:pathData="M0,0h108v108h-108z" />
+
+    <!-- Calculator Body -->
+    <path
+        android:fillColor="#2D2D2D"
+        android:pathData="M28,18h52c3.3,0 6,2.7 6,6v60c0,3.3 -2.7,6 -6,6H28c-3.3,0 -6,-2.7 -6,-6V24C22,20.7 24.7,18 28,18z" />
+
+    <!-- Calculator Screen -->
+    <path
+        android:fillColor="#4CAF50"
+        android:pathData="M30,26h48v16H30z" />
+
+    <!-- Keypad Dots -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M34,50h10v8H34z M49,50h10v8H49z M64,50h10v8H64z M34,63h10v8H34z M49,63h10v8H49z M34,76h10v8H34z M49,76h10v8H49z" />
+
+    <!-- Orange Equals Button -->
+    <path
+        android:fillColor="#FF9800"
+        android:pathData="M64,63h10v21H64z" />
+</vector>
