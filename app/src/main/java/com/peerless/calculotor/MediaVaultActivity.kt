@@ -1,9 +1,12 @@
 package com.peerless.calculotor
 
 import android.app.Dialog
-import android.graphics.BitmapFactory
+import android.content.ContentUris
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.Environment
+import android.provider.MediaStore
 import android.view.ViewGroup
 import android.widget.ArrayAdapter
 import android.widget.Button
@@ -20,9 +23,11 @@ import java.io.File
 
 class MediaVaultActivity : AppCompatActivity() {
 
+    data class MediaItem(val name: String, val uri: Uri, val sizeKb: Long)
+
     private lateinit var listView: ListView
     private lateinit var tvHeader: TextView
-    private var mediaFiles: MutableList<File> = mutableListOf()
+    private var mediaItems: MutableList<MediaItem> = mutableListOf()
     private var mediaType = "VIDEOS"
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -57,43 +62,89 @@ class MediaVaultActivity : AppCompatActivity() {
         root.addView(listView)
 
         setContentView(root)
-        loadFiles()
+        loadMediaFromInternalStorage()
     }
 
-    private fun loadFiles() {
-        val folderName = if (mediaType == "VIDEOS") "vault_videos" else "vault_selfies"
-        val dir = File(filesDir, folderName)
-        mediaFiles = if (dir.exists()) {
-            dir.listFiles()?.sortedByDescending { it.lastModified() }?.toMutableList() ?: mutableListOf()
+    private fun loadMediaFromInternalStorage() {
+        mediaItems.clear()
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val collection = if (mediaType == "VIDEOS") {
+                MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+            } else {
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+            }
+
+            val folderPath = if (mediaType == "VIDEOS") {
+                "${Environment.DIRECTORY_MOVIES}/Calculotor%"
+            } else {
+                "${Environment.DIRECTORY_PICTURES}/Calculotor%"
+            }
+
+            val projection = arrayOf(
+                MediaStore.MediaColumns._ID,
+                MediaStore.MediaColumns.DISPLAY_NAME,
+                MediaStore.MediaColumns.SIZE
+            )
+            val selection = "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?"
+            val selectionArgs = arrayOf(folderPath)
+            val sortOrder = "${MediaStore.MediaColumns.DATE_ADDED} DESC"
+
+            contentResolver.query(collection, projection, selection, selectionArgs, sortOrder)?.use { cursor ->
+                val idCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
+                val nameCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)
+                val sizeCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.SIZE)
+
+                while (cursor.moveToNext()) {
+                    val id = cursor.getLong(idCol)
+                    val name = cursor.getString(nameCol)
+                    val size = cursor.getLong(sizeCol)
+                    val uri = ContentUris.withAppendedId(collection, id)
+                    mediaItems.add(MediaItem(name, uri, size / 1024))
+                }
+            }
         } else {
-            mutableListOf()
+            val dir = if (mediaType == "VIDEOS") {
+                File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES), "Calculotor")
+            } else {
+                File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "Calculotor")
+            }
+            if (dir.exists()) {
+                dir.listFiles()?.sortedByDescending { it.lastModified() }?.forEach { file ->
+                    mediaItems.add(MediaItem(file.name, Uri.fromFile(file), file.length() / 1024))
+                }
+            }
         }
 
-        if (mediaFiles.isEmpty()) {
+        if (mediaItems.isEmpty()) {
             Toast.makeText(this, "কোনো ফাইল পাওয়া যায়নি", Toast.LENGTH_SHORT).show()
         }
 
-        val names = mediaFiles.map { "${it.name} (${it.length() / 1024} KB)" }
+        val names = mediaItems.map { "${it.name} (${it.sizeKb} KB)" }
         val adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, names)
         listView.adapter = adapter
 
         listView.setOnItemClickListener { _, _, position, _ ->
-            val file = mediaFiles[position]
+            val item = mediaItems[position]
             if (mediaType == "VIDEOS") {
-                playVideoDialog(file)
+                playVideoDialog(item.uri)
             } else {
-                viewImageDialog(file)
+                viewImageDialog(item.uri)
             }
         }
 
         listView.setOnItemLongClickListener { _, _, position, _ ->
-            val file = mediaFiles[position]
+            val item = mediaItems[position]
             AlertDialog.Builder(this)
                 .setTitle("Delete File?")
-                .setMessage("${file.name} ডিলিট করতে চান?")
+                .setMessage("${item.name} ডিলিট করতে চান?")
                 .setPositiveButton("Delete") { _, _ ->
-                    file.delete()
-                    loadFiles()
+                    try {
+                        contentResolver.delete(item.uri, null, null)
+                    } catch (_: Throwable) {
+                        item.uri.path?.let { File(it).delete() }
+                    }
+                    loadMediaFromInternalStorage()
                 }
                 .setNegativeButton("Cancel", null)
                 .show()
@@ -101,14 +152,14 @@ class MediaVaultActivity : AppCompatActivity() {
         }
     }
 
-    private fun playVideoDialog(file: File) {
+    private fun playVideoDialog(uri: Uri) {
         val dialog = Dialog(this)
         val videoView = VideoView(this).apply {
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 900
             )
-            setVideoURI(Uri.fromFile(file))
+            setVideoURI(uri)
             val controller = MediaController(this@MediaVaultActivity)
             controller.setAnchorView(this)
             setMediaController(controller)
@@ -118,7 +169,7 @@ class MediaVaultActivity : AppCompatActivity() {
         videoView.start()
     }
 
-    private fun viewImageDialog(file: File) {
+    private fun viewImageDialog(uri: Uri) {
         val dialog = Dialog(this)
         val imageView = ImageView(this).apply {
             layoutParams = ViewGroup.LayoutParams(
@@ -126,7 +177,7 @@ class MediaVaultActivity : AppCompatActivity() {
                 900
             )
             scaleType = ImageView.ScaleType.FIT_CENTER
-            setImageBitmap(BitmapFactory.decodeFile(file.absolutePath))
+            setImageURI(uri)
         }
         dialog.setContentView(imageView)
         dialog.show()
