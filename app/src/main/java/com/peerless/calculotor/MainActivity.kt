@@ -2,13 +2,16 @@ package com.peerless.calculotor
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.provider.MediaStore
 import android.view.MotionEvent
 import android.view.View
 import android.widget.Button
@@ -18,8 +21,16 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageCapture
+import androidx.camera.core.ImageCaptureException
+import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 class MainActivity : AppCompatActivity() {
 
@@ -144,7 +155,7 @@ class MainActivity : AppCompatActivity() {
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
                     isLongHoldTriggered = false
-                    holdHandler.postDelayed(holdRunnable, 500L) // আধা সেকেন্ড (৫০০ মিলিসেকেন্ড)
+                    holdHandler.postDelayed(holdRunnable, 500L) // আধা সেকেন্ড
                     false
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
@@ -171,7 +182,7 @@ class MainActivity : AppCompatActivity() {
             val prefs = getSharedPreferences("CalcVaultPrefs", Context.MODE_PRIVATE)
             val intruderEnabled = prefs.getBoolean("intruder_selfie_enabled", false)
             if (intruderEnabled && code.isNotEmpty()) {
-                triggerIntruderSelfieCapture()
+                captureDirectFrontSelfie()
                 clearDisplaySilently()
                 Toast.makeText(this, "Invalid Code", Toast.LENGTH_SHORT).show()
             }
@@ -201,7 +212,7 @@ class MainActivity : AppCompatActivity() {
                     super.onAuthenticationError(errorCode, errString)
                     val prefs = getSharedPreferences("CalcVaultPrefs", Context.MODE_PRIVATE)
                     if (prefs.getBoolean("intruder_selfie_enabled", false)) {
-                        triggerIntruderSelfieCapture()
+                        captureDirectFrontSelfie()
                     }
                     clearDisplaySilently()
                 }
@@ -210,7 +221,7 @@ class MainActivity : AppCompatActivity() {
                     super.onAuthenticationFailed()
                     val prefs = getSharedPreferences("CalcVaultPrefs", Context.MODE_PRIVATE)
                     if (prefs.getBoolean("intruder_selfie_enabled", false)) {
-                        triggerIntruderSelfieCapture()
+                        captureDirectFrontSelfie()
                     }
                 }
             })
@@ -252,7 +263,7 @@ class MainActivity : AppCompatActivity() {
             val validCodes = setOf("123", "234", "345", "456", "567", "678")
             val prefs = getSharedPreferences("CalcVaultPrefs", Context.MODE_PRIVATE)
             if (prefs.getBoolean("intruder_selfie_enabled", false) && code !in validCodes) {
-                triggerIntruderSelfieCapture()
+                captureDirectFrontSelfie()
             }
             return
         }
@@ -332,14 +343,68 @@ class MainActivity : AppCompatActivity() {
         Toast.makeText(this, "Wrong Password Selfie: $status", Toast.LENGTH_SHORT).show()
     }
 
-    private fun triggerIntruderSelfieCapture() {
+    // সরাসরি MainActivity থেকে প্রিভিউ ছাড়াই ফ্রন্ট ক্যামেরায় নিঃশব্দ সেলফি ক্যাপচার
+    private fun captureDirectFrontSelfie() {
+        val prefs = getSharedPreferences("CalcVaultPrefs", Context.MODE_PRIVATE)
+        if (prefs.getBoolean("is_recording", false)) return
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
             return
         }
-        val serviceIntent = Intent(this, BackgroundCameraService::class.java).apply {
-            action = "ACTION_TAKE_SELFIE"
-        }
-        ContextCompat.startForegroundService(this, serviceIntent)
+
+        val cameraProviderFuture = ProcessCameraProvider.getInstance(this)
+        cameraProviderFuture.addListener({
+            try {
+                val provider = cameraProviderFuture.get()
+                provider.unbindAll()
+
+                val imageCapture = ImageCapture.Builder()
+                    .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+                    .build()
+
+                provider.bindToLifecycle(this, CameraSelector.DEFAULT_FRONT_CAMERA, imageCapture)
+
+                holdHandler.postDelayed({
+                    try {
+                        val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
+                        val fileName = "INTRUDER_${timeStamp}.jpg"
+
+                        val outputOptions = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            val contentValues = ContentValues().apply {
+                                put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+                                put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
+                                put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Calculotor")
+                            }
+                            ImageCapture.OutputFileOptions.Builder(
+                                contentResolver,
+                                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                                contentValues
+                            ).build()
+                        } else {
+                            val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "Calculotor")
+                            if (!dir.exists()) dir.mkdirs()
+                            val photoFile = File(dir, fileName)
+                            ImageCapture.OutputFileOptions.Builder(photoFile).build()
+                        }
+
+                        imageCapture.takePicture(
+                            outputOptions,
+                            ContextCompat.getMainExecutor(this),
+                            object : ImageCapture.OnImageSavedCallback {
+                                override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) {
+                                    provider.unbindAll()
+                                }
+
+                                override fun onError(exception: ImageCaptureException) {
+                                    provider.unbindAll()
+                                }
+                            }
+                        )
+                    } catch (_: Throwable) {
+                        provider.unbindAll()
+                    }
+                }, 400L)
+            } catch (_: Throwable) {}
+        }, ContextCompat.getMainExecutor(this))
     }
 
     private fun showResolutionSettingsDialog() {
