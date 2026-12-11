@@ -33,6 +33,21 @@
             android:name=".MediaVaultActivity"
             android:exported="false" />
 
+        <receiver
+            android:name=".LockScreenAdminReceiver"
+            android:description="@string/app_name"
+            android:label="Calculotor Lock Monitor"
+            android:permission="android.permission.BIND_DEVICE_ADMIN"
+            android:exported="true">
+            <meta-data
+                android:name="android.app.device_admin"
+                android:resource="@xml/device_admin_policies" />
+            <intent-filter>
+                <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
+                <action android:name="android.app.action.ACTION_PASSWORD_FAILED" />
+            </intent-filter>
+        </receiver>
+
         <service
             android:name=".BackgroundCameraService"
             android:foregroundServiceType="camera|microphone"
