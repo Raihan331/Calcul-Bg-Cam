@@ -282,8 +282,6 @@ class MainActivity : AppCompatActivity() {
             }
             ContextCompat.startForegroundService(this, serviceIntent)
             btnStopRecording.visibility = View.VISIBLE
-            val camType = if (useFrontCamera) "Front" else "Back"
-            Toast.makeText(this, "$camType Camera Recording Started", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -301,7 +299,6 @@ class MainActivity : AppCompatActivity() {
         val adminComponent = ComponentName(this, LockScreenAdminReceiver::class.java)
         val prefs = getSharedPreferences("CalcVaultPrefs", Context.MODE_PRIVATE)
 
-        // ১. আগে Device Admin অ্যাক্টিভ আছে কি না চেক
         if (!dpm.isAdminActive(adminComponent)) {
             prefs.edit().putBoolean("intruder_selfie_enabled", true).apply()
             val intent = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).apply {
@@ -315,10 +312,8 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        // ২. এরপর Appear on top (Overlay) পারমিশন দেওয়া আছে কি না চেক (Samsung/Android 14+ এর জন্য বাধ্যতামূলক)
         if (!Settings.canDrawOverlays(this)) {
             prefs.edit().putBoolean("intruder_selfie_enabled", true).apply()
-            Toast.makeText(this, "Calculotor-এর 'Appear on top' অপশনটি Allow করুন", Toast.LENGTH_LONG).show()
             val overlayIntent = Intent(
                 Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                 Uri.parse("package:$packageName")
@@ -327,12 +322,9 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        // ৩. দুটো পারমিশনই থাকলে অন/অফ টগল
         val current = prefs.getBoolean("intruder_selfie_enabled", false)
         val next = !current
         prefs.edit().putBoolean("intruder_selfie_enabled", next).apply()
-        val status = if (next) "ON" else "OFF"
-        Toast.makeText(this, "Lock Screen Wrong Password Selfie: $status", Toast.LENGTH_SHORT).show()
     }
 
     private fun showResolutionSettingsDialog() {
@@ -346,7 +338,6 @@ class MainActivity : AppCompatActivity() {
             .setTitle("Settings: Video Resolution")
             .setSingleChoiceItems(options, checkedItem) { dialog, which ->
                 prefs.edit().putString("video_resolution", values[which]).apply()
-                Toast.makeText(this, "Resolution set to ${values[which]}", Toast.LENGTH_SHORT).show()
                 dialog.dismiss()
             }
             .setNegativeButton("Close", null)
