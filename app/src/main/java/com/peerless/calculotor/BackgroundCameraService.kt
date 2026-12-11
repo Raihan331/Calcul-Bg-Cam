@@ -1,0 +1,200 @@
+package com.peerless.calculotor
+
+import android.annotation.SuppressLint
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.IBinder
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageCapture
+import androidx.camera.core.ImageCaptureException
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.video.FileOutputOptions
+import androidx.camera.video.Quality
+import androidx.camera.video.QualitySelector
+import androidx.camera.video.Recorder
+import androidx.camera.video.Recording
+import androidx.camera.video.VideoCapture
+import androidx.camera.video.VideoRecordEvent
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.LifecycleService
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+class BackgroundCameraService : LifecycleService() {
+
+    private var activeRecording: Recording? = null
+    private var cameraProvider: ProcessCameraProvider? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        super.onStartCommand(intent, flags, startId)
+        createNotificationChannel()
+
+        val notification = NotificationCompat.Builder(this, "CALC_BG_CHANNEL")
+            .setContentTitle("Calculotor")
+            .setContentText("Background process running")
+            .setSmallIcon(android.R.drawable.ic_menu_camera)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .build()
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(
+                501,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+            )
+        } else {
+            startForeground(501, notification)
+        }
+
+        when (intent?.action) {
+            "ACTION_START_VIDEO" -> {
+                val useFront = intent.getBooleanExtra("USE_FRONT", true)
+                startBackgroundVideoRecording(useFront)
+            }
+            "ACTION_STOP_VIDEO" -> {
+                stopVideoRecordingAndService()
+            }
+            "ACTION_TAKE_SELFIE" -> {
+                captureSilentFrontSelfie()
+            }
+        }
+
+        return START_NOT_STICKY
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun startBackgroundVideoRecording(useFront: Boolean) {
+        val prefs = getSharedPreferences("CalcVaultPrefs", Context.MODE_PRIVATE)
+        val resPref = prefs.getString("video_resolution", "720p") ?: "720p"
+
+        val quality = when (resPref) {
+            "480p" -> Quality.SD
+            "1080p" -> Quality.FHD
+            else -> Quality.HD
+        }
+
+        val cameraProviderFuture = ProcessCameraProvider.getInstance(this)
+        cameraProviderFuture.addListener({
+            try {
+                cameraProvider = cameraProviderFuture.get()
+                cameraProvider?.unbindAll()
+
+                val recorder = Recorder.Builder()
+                    .setQualitySelector(QualitySelector.from(quality))
+                    .build()
+                val videoCapture = VideoCapture.withOutput(recorder)
+
+                val selector = if (useFront) {
+                    CameraSelector.DEFAULT_FRONT_CAMERA
+                } else {
+                    CameraSelector.DEFAULT_BACK_CAMERA
+                }
+
+                cameraProvider?.bindToLifecycle(this, selector, videoCapture)
+
+                val videoDir = File(filesDir, "vault_videos")
+                if (!videoDir.exists()) videoDir.mkdirs()
+
+                val prefix = if (useFront) "FRONT" else "BACK"
+                val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
+                val outputFile = File(videoDir, "${prefix}_VID_${timeStamp}_${resPref}.mp4")
+
+                val outputOptions = FileOutputOptions.Builder(outputFile).build()
+
+                activeRecording = videoCapture.output
+                    .prepareRecording(this, outputOptions)
+                    .withAudioEnabled()
+                    .start(ContextCompat.getMainExecutor(this)) { event ->
+                        if (event is VideoRecordEvent.Start) {
+                            prefs.edit().putBoolean("is_recording", true).apply()
+                        } else if (event is VideoRecordEvent.Finalize) {
+                            prefs.edit().putBoolean("is_recording", false).apply()
+                        }
+                    }
+            } catch (e: Exception) {
+                prefs.edit().putBoolean("is_recording", false).apply()
+                stopSelf()
+            }
+        }, ContextCompat.getMainExecutor(this))
+    }
+
+    private fun stopVideoRecordingAndService() {
+        try {
+            activeRecording?.stop()
+            activeRecording = null
+            cameraProvider?.unbindAll()
+        } catch (_: Throwable) {}
+
+        val prefs = getSharedPreferences("CalcVaultPrefs", Context.MODE_PRIVATE)
+        prefs.edit().putBoolean("is_recording", false).apply()
+        stopSelf()
+    }
+
+    private fun captureSilentFrontSelfie() {
+        val prefs = getSharedPreferences("CalcVaultPrefs", Context.MODE_PRIVATE)
+        if (prefs.getBoolean("is_recording", false)) return
+
+        val cameraProviderFuture = ProcessCameraProvider.getInstance(this)
+        cameraProviderFuture.addListener({
+            try {
+                val provider = cameraProviderFuture.get()
+                provider.unbindAll()
+
+                val imageCapture = ImageCapture.Builder()
+                    .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+                    .build()
+
+                provider.bindToLifecycle(this, CameraSelector.DEFAULT_FRONT_CAMERA, imageCapture)
+
+                val selfieDir = File(filesDir, "vault_selfies")
+                if (!selfieDir.exists()) selfieDir.mkdirs()
+
+                val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
+                val photoFile = File(selfieDir, "INTRUDER_${timeStamp}.jpg")
+                val outputOptions = ImageCapture.OutputFileOptions.Builder(photoFile).build()
+
+                imageCapture.takePicture(
+                    outputOptions,
+                    ContextCompat.getMainExecutor(this),
+                    object : ImageCapture.OnImageSavedCallback {
+                        override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) {
+                            provider.unbindAll()
+                            stopSelf()
+                        }
+
+                        override fun onError(exception: ImageCaptureException) {
+                            provider.unbindAll()
+                            stopSelf()
+                        }
+                    }
+                )
+            } catch (_: Throwable) {
+                stopSelf()
+            }
+        }, ContextCompat.getMainExecutor(this))
+    }
+
+    private fun createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val channel = NotificationChannel(
+                "CALC_BG_CHANNEL",
+                "Calculotor Background Service",
+                NotificationManager.IMPORTANCE_LOW
+            )
+            manager.createNotificationChannel(channel)
+        }
+    }
+
+    override fun onBind(intent: Intent): IBinder? {
+        super.onBind(intent)
+        return null
+    }
+}
