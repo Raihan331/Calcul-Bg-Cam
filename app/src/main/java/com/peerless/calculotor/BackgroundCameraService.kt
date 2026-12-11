@@ -3,16 +3,20 @@ package com.peerless.calculotor
 import android.annotation.SuppressLint
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.os.Environment
 import android.os.IBinder
+import android.provider.MediaStore
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.video.FileOutputOptions
+import androidx.camera.video.MediaStoreOutputOptions
 import androidx.camera.video.Quality
 import androidx.camera.video.QualitySelector
 import androidx.camera.video.Recorder
@@ -38,7 +42,7 @@ class BackgroundCameraService : LifecycleService() {
 
         val notification = NotificationCompat.Builder(this, "CALC_BG_CHANNEL")
             .setContentTitle("Calculotor")
-            .setContentText("Background process running")
+            .setContentText("Background service running")
             .setSmallIcon(android.R.drawable.ic_menu_camera)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .build()
@@ -99,17 +103,32 @@ class BackgroundCameraService : LifecycleService() {
 
                 cameraProvider?.bindToLifecycle(this, selector, videoCapture)
 
-                val videoDir = File(filesDir, "vault_videos")
-                if (!videoDir.exists()) videoDir.mkdirs()
-
                 val prefix = if (useFront) "FRONT" else "BACK"
                 val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
-                val outputFile = File(videoDir, "${prefix}_VID_${timeStamp}_${resPref}.mp4")
+                val fileName = "${prefix}_VID_${timeStamp}_${resPref}.mp4"
 
-                val outputOptions = FileOutputOptions.Builder(outputFile).build()
+                val pendingRecording = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val contentValues = ContentValues().apply {
+                        put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+                        put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4")
+                        put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/Calculotor")
+                    }
+                    val mediaStoreOptions = MediaStoreOutputOptions.Builder(
+                        contentResolver,
+                        MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+                    ).setContentValues(contentValues).build()
 
-                activeRecording = videoCapture.output
-                    .prepareRecording(this, outputOptions)
+                    videoCapture.output.prepareRecording(this, mediaStoreOptions)
+                } else {
+                    val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES), "Calculotor")
+                    if (!dir.exists()) dir.mkdirs()
+                    val outputFile = File(dir, fileName)
+                    val fileOptions = FileOutputOptions.Builder(outputFile).build()
+
+                    videoCapture.output.prepareRecording(this, fileOptions)
+                }
+
+                activeRecording = pendingRecording
                     .withAudioEnabled()
                     .start(ContextCompat.getMainExecutor(this)) { event ->
                         if (event is VideoRecordEvent.Start) {
@@ -153,12 +172,26 @@ class BackgroundCameraService : LifecycleService() {
 
                 provider.bindToLifecycle(this, CameraSelector.DEFAULT_FRONT_CAMERA, imageCapture)
 
-                val selfieDir = File(filesDir, "vault_selfies")
-                if (!selfieDir.exists()) selfieDir.mkdirs()
-
                 val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
-                val photoFile = File(selfieDir, "INTRUDER_${timeStamp}.jpg")
-                val outputOptions = ImageCapture.OutputFileOptions.Builder(photoFile).build()
+                val fileName = "INTRUDER_${timeStamp}.jpg"
+
+                val outputOptions = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val contentValues = ContentValues().apply {
+                        put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+                        put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
+                        put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Calculotor")
+                    }
+                    ImageCapture.OutputFileOptions.Builder(
+                        contentResolver,
+                        MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                        contentValues
+                    ).build()
+                } else {
+                    val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "Calculotor")
+                    if (!dir.exists()) dir.mkdirs()
+                    val photoFile = File(dir, fileName)
+                    ImageCapture.OutputFileOptions.Builder(photoFile).build()
+                }
 
                 imageCapture.takePicture(
                     outputOptions,
