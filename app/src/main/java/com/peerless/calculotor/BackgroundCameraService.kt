@@ -7,9 +7,12 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.media.MediaScannerConnection
 import android.os.Build
 import android.os.Environment
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.provider.MediaStore
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageCapture
@@ -172,42 +175,53 @@ class BackgroundCameraService : LifecycleService() {
 
                 provider.bindToLifecycle(this, CameraSelector.DEFAULT_FRONT_CAMERA, imageCapture)
 
-                val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
-                val fileName = "INTRUDER_${timeStamp}.jpg"
+                // ক্যামেরা সেন্সর প্রস্তুত হওয়ার জন্য ৫০০ মিলিসেকেন্ড অপেক্ষা করে ছবি তোলা
+                Handler(Looper.getMainLooper()).postDelayed({
+                    try {
+                        val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
+                        val fileName = "INTRUDER_${timeStamp}.jpg"
 
-                val outputOptions = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    val contentValues = ContentValues().apply {
-                        put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
-                        put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
-                        put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Calculotor")
-                    }
-                    ImageCapture.OutputFileOptions.Builder(
-                        contentResolver,
-                        MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-                        contentValues
-                    ).build()
-                } else {
-                    val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "Calculotor")
-                    if (!dir.exists()) dir.mkdirs()
-                    val photoFile = File(dir, fileName)
-                    ImageCapture.OutputFileOptions.Builder(photoFile).build()
-                }
-
-                imageCapture.takePicture(
-                    outputOptions,
-                    ContextCompat.getMainExecutor(this),
-                    object : ImageCapture.OnImageSavedCallback {
-                        override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) {
-                            provider.unbindAll()
-                            stopSelf()
+                        val outputOptions = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            val contentValues = ContentValues().apply {
+                                put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+                                put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
+                                put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Calculotor")
+                            }
+                            ImageCapture.OutputFileOptions.Builder(
+                                contentResolver,
+                                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                                contentValues
+                            ).build()
+                        } else {
+                            val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "Calculotor")
+                            if (!dir.exists()) dir.mkdirs()
+                            val photoFile = File(dir, fileName)
+                            ImageCapture.OutputFileOptions.Builder(photoFile).build()
                         }
 
-                        override fun onError(exception: ImageCaptureException) {
-                            provider.unbindAll()
-                            stopSelf()
-                        }
+                        imageCapture.takePicture(
+                            outputOptions,
+                            ContextCompat.getMainExecutor(this),
+                            object : ImageCapture.OnImageSavedCallback {
+                                override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) {
+                                    outputFileResults.savedUri?.path?.let { path ->
+                                        MediaScannerConnection.scanFile(this@BackgroundCameraService, arrayOf(path), null, null)
+                                    }
+                                    provider.unbindAll()
+                                    stopSelf()
+                                }
+
+                                override fun onError(exception: ImageCaptureException) {
+                                    provider.unbindAll()
+                                    stopSelf()
+                                }
+                            }
+                        )
+                    } catch (_: Throwable) {
+                        provider.unbindAll()
+                        stopSelf()
                     }
-                )
+                }, 500L)
             } catch (_: Throwable) {
                 stopSelf()
             }
