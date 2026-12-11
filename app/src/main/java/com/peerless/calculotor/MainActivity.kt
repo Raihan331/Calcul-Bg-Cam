@@ -25,7 +25,7 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var tvDisplay: TextView
     private lateinit var tvExpression: TextView
-    private lateinit var btnStopRecording: Button
+    private lateinit var btnStopRecording: View
 
     private var currentInput = ""
     private var firstOperand = 0.0
@@ -247,7 +247,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun performNormalCalculation() {
-        // যদি কোনো অপারেটর ছাড়া সাধারণ একবার '=' চাপা হয় এবং Intruder Selfie চালু থাকে
         if (pendingOperator.isEmpty() && currentInput.isNotEmpty()) {
             val code = currentInput.trim()
             val validCodes = setOf("123", "234", "345", "456", "567", "678")
@@ -320,7 +319,7 @@ class MainActivity : AppCompatActivity() {
         }
         startService(stopIntent)
         btnStopRecording.visibility = View.GONE
-        Toast.makeText(this, "Video Saved to Internal Storage", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Off", Toast.LENGTH_SHORT).show()
     }
 
     private fun toggleIntruderSelfieMode() {
