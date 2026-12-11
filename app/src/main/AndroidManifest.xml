@@ -39,7 +39,7 @@
             android:exported="false"
             android:excludeFromRecents="true"
             android:showOnLockScreen="true"
-            android:theme="@style/Theme.AppCompat.Translucent" />
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
         <receiver
             android:name=".LockScreenAdminReceiver"
