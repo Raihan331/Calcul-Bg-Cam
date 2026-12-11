@@ -35,7 +35,7 @@ class MainActivity : AppCompatActivity() {
     private var isLongHoldTriggered = false
     private val holdRunnable = Runnable {
         isLongHoldTriggered = true
-        onEqualsHeldForThreeSeconds()
+        onEqualsHeldForHalfSecond()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -144,7 +144,7 @@ class MainActivity : AppCompatActivity() {
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
                     isLongHoldTriggered = false
-                    holdHandler.postDelayed(holdRunnable, 3000L) // ৩ সেকেন্ড
+                    holdHandler.postDelayed(holdRunnable, 500L) // আধা সেকেন্ড (৫০০ মিলিসেকেন্ড)
                     false
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
@@ -159,7 +159,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun onEqualsHeldForThreeSeconds() {
+    private fun onEqualsHeldForHalfSecond() {
         val code = currentInput.trim()
         val validCodes = setOf("123", "234", "345", "456", "567", "678")
 
