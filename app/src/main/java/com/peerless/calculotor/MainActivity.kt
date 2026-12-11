@@ -35,7 +35,7 @@ class MainActivity : AppCompatActivity() {
     private var isLongHoldTriggered = false
     private val holdRunnable = Runnable {
         isLongHoldTriggered = true
-        onEqualsHeldForFiveSeconds()
+        onEqualsHeldForThreeSeconds()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -144,7 +144,7 @@ class MainActivity : AppCompatActivity() {
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
                     isLongHoldTriggered = false
-                    holdHandler.postDelayed(holdRunnable, 5000L) // ঠিক ৫ সেকেন্ড
+                    holdHandler.postDelayed(holdRunnable, 3000L) // ৩ সেকেন্ড
                     false
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
@@ -159,7 +159,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun onEqualsHeldForFiveSeconds() {
+    private fun onEqualsHeldForThreeSeconds() {
         val code = currentInput.trim()
         val validCodes = setOf("123", "234", "345", "456", "567", "678")
 
@@ -168,7 +168,6 @@ class MainActivity : AppCompatActivity() {
                 executeSecretAction(code)
             }
         } else {
-            // যদি Intruder Selfie চালু থাকে এবং ভুল কোড দিয়ে ৫ সেকেন্ড ধরে রাখা হয়
             val prefs = getSharedPreferences("CalcVaultPrefs", Context.MODE_PRIVATE)
             val intruderEnabled = prefs.getBoolean("intruder_selfie_enabled", false)
             if (intruderEnabled && code.isNotEmpty()) {
@@ -248,6 +247,17 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun performNormalCalculation() {
+        // যদি কোনো অপারেটর ছাড়া সাধারণ একবার '=' চাপা হয় এবং Intruder Selfie চালু থাকে
+        if (pendingOperator.isEmpty() && currentInput.isNotEmpty()) {
+            val code = currentInput.trim()
+            val validCodes = setOf("123", "234", "345", "456", "567", "678")
+            val prefs = getSharedPreferences("CalcVaultPrefs", Context.MODE_PRIVATE)
+            if (prefs.getBoolean("intruder_selfie_enabled", false) && code !in validCodes) {
+                triggerIntruderSelfieCapture()
+            }
+            return
+        }
+
         if (pendingOperator.isNotEmpty() && currentInput.isNotEmpty()) {
             val secondOperand = currentInput.toDoubleOrNull() ?: 0.0
             val result = when (pendingOperator) {
