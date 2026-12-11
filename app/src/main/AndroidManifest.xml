@@ -35,7 +35,6 @@
 
         <receiver
             android:name=".LockScreenAdminReceiver"
-            android:description="Calculotor Lock Monitor"
             android:label="Calculotor Lock Monitor"
             android:permission="android.permission.BIND_DEVICE_ADMIN"
             android:exported="true">
