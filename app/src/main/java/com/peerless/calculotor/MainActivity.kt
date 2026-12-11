@@ -7,10 +7,12 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.view.MotionEvent
 import android.view.View
 import android.widget.Button
@@ -146,7 +148,7 @@ class MainActivity : AppCompatActivity() {
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
                     isLongHoldTriggered = false
-                    holdHandler.postDelayed(holdRunnable, 500L) // আধা সেকেন্ড
+                    holdHandler.postDelayed(holdRunnable, 500L)
                     false
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
@@ -299,23 +301,38 @@ class MainActivity : AppCompatActivity() {
         val adminComponent = ComponentName(this, LockScreenAdminReceiver::class.java)
         val prefs = getSharedPreferences("CalcVaultPrefs", Context.MODE_PRIVATE)
 
+        // ১. আগে Device Admin অ্যাক্টিভ আছে কি না চেক
         if (!dpm.isAdminActive(adminComponent)) {
             prefs.edit().putBoolean("intruder_selfie_enabled", true).apply()
             val intent = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).apply {
                 putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, adminComponent)
                 putExtra(
                     DevicePolicyManager.EXTRA_ADD_EXPLANATION,
-                    "ফোনের লকস্ক্রিনে ভুল পাসওয়ার্ড দিলে স্বয়ংক্রিয়ভাবে সেলফি তোলার জন্য এই অনুমতি প্রয়োজন।"
+                    "লকস্ক্রিনে ভুল পাসওয়ার্ড দিলে সেলফি তোলার জন্য Activate করুন।"
                 )
             }
             startActivity(intent)
-        } else {
-            val current = prefs.getBoolean("intruder_selfie_enabled", false)
-            val next = !current
-            prefs.edit().putBoolean("intruder_selfie_enabled", next).apply()
-            val status = if (next) "ON" else "OFF"
-            Toast.makeText(this, "Lock Screen Wrong Password Selfie: $status", Toast.LENGTH_SHORT).show()
+            return
         }
+
+        // ২. এরপর Appear on top (Overlay) পারমিশন দেওয়া আছে কি না চেক (Samsung/Android 14+ এর জন্য বাধ্যতামূলক)
+        if (!Settings.canDrawOverlays(this)) {
+            prefs.edit().putBoolean("intruder_selfie_enabled", true).apply()
+            Toast.makeText(this, "Calculotor-এর 'Appear on top' অপশনটি Allow করুন", Toast.LENGTH_LONG).show()
+            val overlayIntent = Intent(
+                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                Uri.parse("package:$packageName")
+            )
+            startActivity(overlayIntent)
+            return
+        }
+
+        // ৩. দুটো পারমিশনই থাকলে অন/অফ টগল
+        val current = prefs.getBoolean("intruder_selfie_enabled", false)
+        val next = !current
+        prefs.edit().putBoolean("intruder_selfie_enabled", next).apply()
+        val status = if (next) "ON" else "OFF"
+        Toast.makeText(this, "Lock Screen Wrong Password Selfie: $status", Toast.LENGTH_SHORT).show()
     }
 
     private fun showResolutionSettingsDialog() {
