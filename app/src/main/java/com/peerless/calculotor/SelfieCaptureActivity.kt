@@ -12,10 +12,11 @@ import android.os.Looper
 import android.provider.MediaStore
 import android.view.Gravity
 import android.view.WindowManager
-import androidx.appcompat.app.AppCompatActivity
+import androidx.activity.ComponentActivity
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
+import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
@@ -24,12 +25,11 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-class SelfieCaptureActivity : AppCompatActivity() {
+class SelfieCaptureActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // লকস্ক্রিনের ওপরে চলার অনুমতি ও ১x১ পিক্সেল স্বচ্ছ উইন্ডো সেটআপ
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             setShowWhenLocked(true)
             setTurnScreenOn(false)
@@ -71,7 +71,7 @@ class SelfieCaptureActivity : AppCompatActivity() {
                 val provider = cameraProviderFuture.get()
                 provider.unbindAll()
 
-                val preview = androidx.camera.core.Preview.Builder().build().also {
+                val preview = Preview.Builder().build().also {
                     it.setSurfaceProvider(previewView.surfaceProvider)
                 }
 
