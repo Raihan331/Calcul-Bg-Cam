@@ -10,8 +10,8 @@ import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
-import android.view.Gravity
 import android.view.WindowManager
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageCapture
@@ -38,22 +38,15 @@ class SelfieCaptureActivity : ComponentActivity() {
             window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
         }
 
-        window.apply {
-            setGravity(Gravity.TOP or Gravity.START)
-            attributes = attributes.apply {
-                x = 0
-                y = 0
-                width = 1
-                height = 1
-                alpha = 0.01f
-            }
-            addFlags(
-                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-            )
+        // স্বচ্ছ কিন্তু পূর্ণ আকারের সারফেস যাতে Samsung ক্যামেরা সেন্সর ফ্রেম ব্লক না করে
+        window.attributes = window.attributes.apply {
+            alpha = 0.01f
         }
+        window.addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
 
-        val previewView = PreviewView(this)
+        val previewView = PreviewView(this).apply {
+            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+        }
         setContentView(previewView)
 
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
@@ -83,8 +76,9 @@ class SelfieCaptureActivity : ComponentActivity() {
 
                 Handler(Looper.getMainLooper()).postDelayed({
                     takePhoto(provider, imageCapture)
-                }, 600L)
-            } catch (_: Throwable) {
+                }, 800L)
+            } catch (t: Throwable) {
+                Toast.makeText(applicationContext, "Cam Init Error: ${t.message}", Toast.LENGTH_SHORT).show()
                 finish()
             }
         }, ContextCompat.getMainExecutor(this))
@@ -120,11 +114,13 @@ class SelfieCaptureActivity : ComponentActivity() {
                     outputFileResults.savedUri?.path?.let { path ->
                         MediaScannerConnection.scanFile(this@SelfieCaptureActivity, arrayOf(path), null, null)
                     }
+                    Toast.makeText(applicationContext, "Selfie Saved", Toast.LENGTH_SHORT).show()
                     provider.unbindAll()
                     finish()
                 }
 
                 override fun onError(exception: ImageCaptureException) {
+                    Toast.makeText(applicationContext, "Capture Error: ${exception.message}", Toast.LENGTH_SHORT).show()
                     provider.unbindAll()
                     finish()
                 }
