@@ -21,7 +21,6 @@ import android.os.HandlerThread
 import android.os.Looper
 import android.provider.MediaStore
 import android.view.WindowManager
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.core.content.ContextCompat
 import java.io.File
@@ -85,7 +84,6 @@ class SelfieCaptureActivity : ComponentActivity() {
             }
 
             if (frontCameraId == null) {
-                showToast("No Front Camera Found")
                 cleanupAndFinish()
                 return
             }
@@ -116,13 +114,11 @@ class SelfieCaptureActivity : ComponentActivity() {
                 }
 
                 override fun onError(camera: CameraDevice, error: Int) {
-                    showToast("Camera2 Error: $error")
                     cleanupAndFinish()
                 }
             }, backgroundHandler)
 
-        } catch (t: Throwable) {
-            showToast("Open Error: ${t.message}")
+        } catch (_: Throwable) {
             cleanupAndFinish()
         }
     }
@@ -145,28 +141,23 @@ class SelfieCaptureActivity : ComponentActivity() {
                             set(CaptureRequest.JPEG_ORIENTATION, 270)
                         }
 
-                        // এক্সপোজার ঠিক হওয়ার জন্য ৫০০ms পর শট নেওয়া
                         backgroundHandler?.postDelayed({
                             try {
                                 session.capture(captureBuilder.build(), null, backgroundHandler)
-                            } catch (t: Throwable) {
-                                showToast("Shoot Error: ${t.message}")
+                            } catch (_: Throwable) {
                                 cleanupAndFinish()
                             }
                         }, 500L)
-                    } catch (t: Throwable) {
-                        showToast("Request Error: ${t.message}")
+                    } catch (_: Throwable) {
                         cleanupAndFinish()
                     }
                 }
 
                 override fun onConfigureFailed(session: CameraCaptureSession) {
-                    showToast("Session Configure Failed")
                     cleanupAndFinish()
                 }
             }, backgroundHandler)
-        } catch (t: Throwable) {
-            showToast("Session Error: ${t.message}")
+        } catch (_: Throwable) {
             cleanupAndFinish()
         }
     }
@@ -193,7 +184,6 @@ class SelfieCaptureActivity : ComponentActivity() {
                         put(MediaStore.Images.Media.IS_PENDING, 0)
                     }
                     contentResolver.update(uri, updateValues, null, null)
-                    showToast("Selfie Saved")
                 }
             } else {
                 val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "Calculotor")
@@ -203,17 +193,8 @@ class SelfieCaptureActivity : ComponentActivity() {
                     out.write(bytes)
                 }
                 MediaScannerConnection.scanFile(this, arrayOf(file.absolutePath), null, null)
-                showToast("Selfie Saved")
             }
-        } catch (t: Throwable) {
-            showToast("Save Error: ${t.message}")
-        }
-    }
-
-    private fun showToast(msg: String) {
-        Handler(Looper.getMainLooper()).post {
-            Toast.makeText(applicationContext, msg, Toast.LENGTH_SHORT).show()
-        }
+        } catch (_: Throwable) {}
     }
 
     private fun cleanupAndFinish() {
