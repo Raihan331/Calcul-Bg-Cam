@@ -1,34 +1,86 @@
-name: Build Calculotor APK
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/mainContainer"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#121212">
 
-on:
-  push:
-    branches: [ main ]
-  workflow_dispatch:
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:padding="16dp">
 
-jobs:
-  build:
-    runs-on: ubuntu-latest
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:gravity="bottom|end"
+            android:orientation="vertical"
+            android:padding="16dp">
 
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
+            <TextView
+                android:id="@+id/tvExpression"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text=""
+                android:textColor="#888888"
+                android:textSize="22sp" />
 
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
-        with:
-          java-version: '17'
-          distribution: 'temurin'
+            <TextView
+                android:id="@+id/tvDisplay"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:maxLines="1"
+                android:text="0"
+                android:textColor="#FFFFFF"
+                android:textSize="48sp"
+                android:textStyle="bold" />
+        </LinearLayout>
 
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v3
-        with:
-          gradle-version: '8.4'
+        <GridLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:columnCount="4"
+            android:rowCount="5"
+            android:useDefaultMargins="true">
 
-      - name: Build Debug APK
-        run: gradle assembleDebug
+            <Button android:id="@+id/btnClear" style="@style/Widget.Material3.Button.TonalButton" android:layout_width="0dp" android:layout_height="68dp" android:layout_columnWeight="1" android:text="C" android:textSize="22sp" />
+            <Button android:id="@+id/btnBack" style="@style/Widget.Material3.Button.TonalButton" android:layout_width="0dp" android:layout_height="68dp" android:layout_columnWeight="1" android:text="⌫" android:textSize="22sp" />
+            <Button android:id="@+id/btnPercent" style="@style/Widget.Material3.Button.TonalButton" android:layout_width="0dp" android:layout_height="68dp" android:layout_columnWeight="1" android:text="%" android:textSize="22sp" />
+            <Button android:id="@+id/btnDiv" style="@style/Widget.Material3.Button.TonalButton" android:layout_width="0dp" android:layout_height="68dp" android:layout_columnWeight="1" android:text="÷" android:textSize="24sp" />
 
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: Calculotor-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+            <Button android:id="@+id/btn7" style="@style/Widget.Material3.Button.OutlinedButton" android:layout_width="0dp" android:layout_height="68dp" android:layout_columnWeight="1" android:text="7" android:textColor="#FFFFFF" android:textSize="24sp" />
+            <Button android:id="@+id/btn8" style="@style/Widget.Material3.Button.OutlinedButton" android:layout_width="0dp" android:layout_height="68dp" android:layout_columnWeight="1" android:text="8" android:textColor="#FFFFFF" android:textSize="24sp" />
+            <Button android:id="@+id/btn9" style="@style/Widget.Material3.Button.OutlinedButton" android:layout_width="0dp" android:layout_height="68dp" android:layout_columnWeight="1" android:text="9" android:textColor="#FFFFFF" android:textSize="24sp" />
+            <Button android:id="@+id/btnMul" style="@style/Widget.Material3.Button.TonalButton" android:layout_width="0dp" android:layout_height="68dp" android:layout_columnWeight="1" android:text="×" android:textSize="24sp" />
+
+            <Button android:id="@+id/btn4" style="@style/Widget.Material3.Button.OutlinedButton" android:layout_width="0dp" android:layout_height="68dp" android:layout_columnWeight="1" android:text="4" android:textColor="#FFFFFF" android:textSize="24sp" />
+            <Button android:id="@+id/btn5" style="@style/Widget.Material3.Button.OutlinedButton" android:layout_width="0dp" android:layout_height="68dp" android:layout_columnWeight="1" android:text="5" android:textColor="#FFFFFF" android:textSize="24sp" />
+            <Button android:id="@+id/btn6" style="@style/Widget.Material3.Button.OutlinedButton" android:layout_width="0dp" android:layout_height="68dp" android:layout_columnWeight="1" android:text="6" android:textColor="#FFFFFF" android:textSize="24sp" />
+            <Button android:id="@+id/btnSub" style="@style/Widget.Material3.Button.TonalButton" android:layout_width="0dp" android:layout_height="68dp" android:layout_columnWeight="1" android:text="-" android:textSize="24sp" />
+
+            <Button android:id="@+id/btn1" style="@style/Widget.Material3.Button.OutlinedButton" android:layout_width="0dp" android:layout_height="68dp" android:layout_columnWeight="1" android:text="1" android:textColor="#FFFFFF" android:textSize="24sp" />
+            <Button android:id="@+id/btn2" style="@style/Widget.Material3.Button.OutlinedButton" android:layout_width="0dp" android:layout_height="68dp" android:layout_columnWeight="1" android:text="2" android:textColor="#FFFFFF" android:textSize="24sp" />
+            <Button android:id="@+id/btn3" style="@style/Widget.Material3.Button.OutlinedButton" android:layout_width="0dp" android:layout_height="68dp" android:layout_columnWeight="1" android:text="3" android:textColor="#FFFFFF" android:textSize="24sp" />
+            <Button android:id="@+id/btnAdd" style="@style/Widget.Material3.Button.TonalButton" android:layout_width="0dp" android:layout_height="68dp" android:layout_columnWeight="1" android:text="+" android:textSize="24sp" />
+
+            <Button android:id="@+id/btn0" style="@style/Widget.Material3.Button.OutlinedButton" android:layout_width="0dp" android:layout_height="68dp" android:layout_columnSpan="2" android:layout_columnWeight="2" android:text="0" android:textColor="#FFFFFF" android:textSize="24sp" />
+            <Button android:id="@+id/btnDot" style="@style/Widget.Material3.Button.OutlinedButton" android:layout_width="0dp" android:layout_height="68dp" android:layout_columnWeight="1" android:text="." android:textColor="#FFFFFF" android:textSize="24sp" />
+            <Button android:id="@+id/btnEquals" android:layout_width="0dp" android:layout_height="68dp" android:layout_columnWeight="1" android:backgroundTint="#FF9800" android:text="=" android:textColor="#000000" android:textSize="26sp" android:textStyle="bold" />
+
+        </GridLayout>
+    </LinearLayout>
+
+    <View
+        android:id="@+id/btnStopRecording"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:layout_gravity="top|end"
+        android:layout_margin="12dp"
+        android:background="@android:color/transparent"
+        android:clickable="true"
+        android:focusable="true"
+        android:visibility="gone" />
+
+</FrameLayout>
