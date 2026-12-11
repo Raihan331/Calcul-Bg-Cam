@@ -5,8 +5,7 @@
     android:layout_height="match_parent"
     android:background="#121212"
     android:orientation="vertical"
-    android:padding="16dp"
-    android:visibility="gone">
+    android:padding="16dp">
 
     <!-- Top Stop Bar (শুধুমাত্র ব্যাকগ্রাউন্ড রেকর্ডিং চললে দৃশ্যমান হবে) -->
     <Button
