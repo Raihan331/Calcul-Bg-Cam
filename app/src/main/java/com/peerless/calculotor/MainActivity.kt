@@ -1,14 +1,17 @@
 package com.peerless.calculotor
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.MotionEvent
 import android.view.View
 import android.widget.Button
-import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
@@ -20,7 +23,6 @@ import androidx.core.content.ContextCompat
 
 class MainActivity : AppCompatActivity() {
 
-    private lateinit var mainContainer: LinearLayout
     private lateinit var tvDisplay: TextView
     private lateinit var tvExpression: TextView
     private lateinit var btnStopRecording: Button
@@ -29,26 +31,27 @@ class MainActivity : AppCompatActivity() {
     private var firstOperand = 0.0
     private var pendingOperator = ""
 
+    private val holdHandler = Handler(Looper.getMainLooper())
+    private var isLongHoldTriggered = false
+    private val holdRunnable = Runnable {
+        isLongHoldTriggered = true
+        onEqualsHeldForFiveSeconds()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
-        mainContainer = findViewById(R.id.mainContainer)
         tvDisplay = findViewById(R.id.tvDisplay)
         tvExpression = findViewById(R.id.tvExpression)
         btnStopRecording = findViewById(R.id.btnStopRecording)
 
+        requestNecessaryPermissions()
         setupKeypad()
 
         btnStopRecording.setOnClickListener {
             stopBackgroundCamera()
         }
-    }
-
-    override fun onStart() {
-        super.onStart()
-        mainContainer.visibility = View.GONE
-        authenticateUser()
     }
 
     override fun onResume() {
@@ -62,46 +65,6 @@ class MainActivity : AppCompatActivity() {
         btnStopRecording.visibility = if (isRecording) View.VISIBLE else View.GONE
     }
 
-    private fun authenticateUser() {
-        val biometricManager = BiometricManager.from(this)
-        val authenticators = BiometricManager.Authenticators.BIOMETRIC_STRONG or
-                BiometricManager.Authenticators.BIOMETRIC_WEAK or
-                BiometricManager.Authenticators.DEVICE_CREDENTIAL
-
-        if (biometricManager.canAuthenticate(authenticators) != BiometricManager.BIOMETRIC_SUCCESS) {
-            unlockCalculator()
-            return
-        }
-
-        val executor = ContextCompat.getMainExecutor(this)
-        val biometricPrompt = BiometricPrompt(this, executor,
-            object : BiometricPrompt.AuthenticationCallback() {
-                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                    super.onAuthenticationSucceeded(result)
-                    unlockCalculator()
-                }
-
-                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-                    super.onAuthenticationError(errorCode, errString)
-                    finish()
-                }
-            })
-
-        val promptInfo = BiometricPrompt.PromptInfo.Builder()
-            .setTitle("Calculotor Security")
-            .setSubtitle("প্রবেশ করতে ফোনের পাসওয়ার্ড বা বায়োমেট্রিক দিন")
-            .setAllowedAuthenticators(authenticators)
-            .build()
-
-        biometricPrompt.authenticate(promptInfo)
-    }
-
-    private fun unlockCalculator() {
-        mainContainer.visibility = View.VISIBLE
-        requestNecessaryPermissions()
-        updateRecordingButtonState()
-    }
-
     private fun requestNecessaryPermissions() {
         val perms = mutableListOf(
             Manifest.permission.CAMERA,
@@ -109,6 +72,13 @@ class MainActivity : AppCompatActivity() {
         )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             perms.add(Manifest.permission.POST_NOTIFICATIONS)
+            perms.add(Manifest.permission.READ_MEDIA_VIDEO)
+            perms.add(Manifest.permission.READ_MEDIA_IMAGES)
+        } else {
+            perms.add(Manifest.permission.READ_EXTERNAL_STORAGE)
+            if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P) {
+                perms.add(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+            }
         }
         val missing = perms.filter {
             ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
@@ -118,6 +88,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    @SuppressLint("ClickableViewAccessibility")
     private fun setupKeypad() {
         val digits = listOf(
             R.id.btn0 to "0", R.id.btn1 to "1", R.id.btn2 to "2",
@@ -168,68 +139,115 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        findViewById<Button>(R.id.btnEquals).setOnClickListener {
-            handleEqualsAction()
+        val btnEquals = findViewById<Button>(R.id.btnEquals)
+        btnEquals.setOnTouchListener { _, event ->
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    isLongHoldTriggered = false
+                    holdHandler.postDelayed(holdRunnable, 5000L) // ঠিক ৫ সেকেন্ড
+                    false
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    holdHandler.removeCallbacks(holdRunnable)
+                    if (!isLongHoldTriggered && event.action == MotionEvent.ACTION_UP) {
+                        performNormalCalculation()
+                    }
+                    true
+                }
+                else -> false
+            }
         }
     }
 
-    private fun handleEqualsAction() {
+    private fun onEqualsHeldForFiveSeconds() {
         val code = currentInput.trim()
+        val validCodes = setOf("123", "234", "345", "456", "567", "678")
 
-        // গোপন কোড চেক (কোনো অপারেটর না থাকলে)
-        if (pendingOperator.isEmpty() && code.isNotEmpty()) {
-            when (code) {
-                "123" -> {
-                    clearDisplaySilently()
-                    toggleBackgroundVideo(useFrontCamera = true)
-                    return
-                }
-                "234" -> {
-                    clearDisplaySilently()
-                    toggleBackgroundVideo(useFrontCamera = false)
-                    return
-                }
-                "345" -> {
-                    clearDisplaySilently()
-                    val intent = Intent(this, MediaVaultActivity::class.java).apply {
-                        putExtra("MEDIA_TYPE", "VIDEOS")
-                    }
-                    startActivity(intent)
-                    return
-                }
-                "456" -> {
-                    clearDisplaySilently()
-                    toggleIntruderSelfieMode()
-                    return
-                }
-                "567" -> {
-                    clearDisplaySilently()
-                    val intent = Intent(this, MediaVaultActivity::class.java).apply {
-                        putExtra("MEDIA_TYPE", "SELFIES")
-                    }
-                    startActivity(intent)
-                    return
-                }
-                "678" -> {
-                    clearDisplaySilently()
-                    showResolutionSettingsDialog()
-                    return
-                }
-                else -> {
-                    // যদি Intruder Selfie অপশন চালু থাকে এবং ভুল কোড দিয়ে '=' চাপা হয়
-                    val prefs = getSharedPreferences("CalcVaultPrefs", Context.MODE_PRIVATE)
-                    val intruderEnabled = prefs.getBoolean("intruder_selfie_enabled", false)
-                    if (intruderEnabled && code.length >= 3) {
-                        triggerIntruderSelfieCapture()
-                        clearDisplaySilently()
-                        Toast.makeText(this, "Invalid Input", Toast.LENGTH_SHORT).show()
-                        return
-                    }
-                }
+        if (pendingOperator.isEmpty() && code in validCodes) {
+            promptBiometricOrPassword {
+                executeSecretAction(code)
+            }
+        } else {
+            // যদি Intruder Selfie চালু থাকে এবং ভুল কোড দিয়ে ৫ সেকেন্ড ধরে রাখা হয়
+            val prefs = getSharedPreferences("CalcVaultPrefs", Context.MODE_PRIVATE)
+            val intruderEnabled = prefs.getBoolean("intruder_selfie_enabled", false)
+            if (intruderEnabled && code.isNotEmpty()) {
+                triggerIntruderSelfieCapture()
+                clearDisplaySilently()
+                Toast.makeText(this, "Invalid Code", Toast.LENGTH_SHORT).show()
             }
         }
+    }
 
-        // সাধারণ ক্যালকুলেটর হিসাব
+    private fun promptBiometricOrPassword(onSuccess: () -> Unit) {
+        val biometricManager = BiometricManager.from(this)
+        val authenticators = BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                BiometricManager.Authenticators.BIOMETRIC_WEAK or
+                BiometricManager.Authenticators.DEVICE_CREDENTIAL
+
+        if (biometricManager.canAuthenticate(authenticators) != BiometricManager.BIOMETRIC_SUCCESS) {
+            onSuccess()
+            return
+        }
+
+        val executor = ContextCompat.getMainExecutor(this)
+        val biometricPrompt = BiometricPrompt(this, executor,
+            object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                    super.onAuthenticationSucceeded(result)
+                    onSuccess()
+                }
+
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                    super.onAuthenticationError(errorCode, errString)
+                    val prefs = getSharedPreferences("CalcVaultPrefs", Context.MODE_PRIVATE)
+                    if (prefs.getBoolean("intruder_selfie_enabled", false)) {
+                        triggerIntruderSelfieCapture()
+                    }
+                    clearDisplaySilently()
+                }
+
+                override fun onAuthenticationFailed() {
+                    super.onAuthenticationFailed()
+                    val prefs = getSharedPreferences("CalcVaultPrefs", Context.MODE_PRIVATE)
+                    if (prefs.getBoolean("intruder_selfie_enabled", false)) {
+                        triggerIntruderSelfieCapture()
+                    }
+                }
+            })
+
+        val promptInfo = BiometricPrompt.PromptInfo.Builder()
+            .setTitle("Verify Identity")
+            .setSubtitle("গোপন অপশন চালু করতে বায়োমেট্রিক বা পাসওয়ার্ড দিন")
+            .setAllowedAuthenticators(authenticators)
+            .build()
+
+        biometricPrompt.authenticate(promptInfo)
+    }
+
+    private fun executeSecretAction(code: String) {
+        clearDisplaySilently()
+        when (code) {
+            "123" -> toggleBackgroundVideo(useFrontCamera = true)
+            "234" -> toggleBackgroundVideo(useFrontCamera = false)
+            "345" -> {
+                val intent = Intent(this, MediaVaultActivity::class.java).apply {
+                    putExtra("MEDIA_TYPE", "VIDEOS")
+                }
+                startActivity(intent)
+            }
+            "456" -> toggleIntruderSelfieMode()
+            "567" -> {
+                val intent = Intent(this, MediaVaultActivity::class.java).apply {
+                    putExtra("MEDIA_TYPE", "SELFIES")
+                }
+                startActivity(intent)
+            }
+            "678" -> showResolutionSettingsDialog()
+        }
+    }
+
+    private fun performNormalCalculation() {
         if (pendingOperator.isNotEmpty() && currentInput.isNotEmpty()) {
             val secondOperand = currentInput.toDoubleOrNull() ?: 0.0
             val result = when (pendingOperator) {
@@ -282,7 +300,7 @@ class MainActivity : AppCompatActivity() {
             ContextCompat.startForegroundService(this, serviceIntent)
             btnStopRecording.visibility = View.VISIBLE
             val camType = if (useFrontCamera) "Front" else "Back"
-            Toast.makeText(this, "$camType Video Recording Started", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "$camType Camera Recording Started", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -292,7 +310,7 @@ class MainActivity : AppCompatActivity() {
         }
         startService(stopIntent)
         btnStopRecording.visibility = View.GONE
-        Toast.makeText(this, "Video Saved to Vault", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Video Saved to Internal Storage", Toast.LENGTH_SHORT).show()
     }
 
     private fun toggleIntruderSelfieMode() {
@@ -301,7 +319,7 @@ class MainActivity : AppCompatActivity() {
         val next = !current
         prefs.edit().putBoolean("intruder_selfie_enabled", next).apply()
 
-        val status = if (next) "ON (Wrong code দিলে Selfie নিবে)" else "OFF"
+        val status = if (next) "ON" else "OFF"
         Toast.makeText(this, "Wrong Password Selfie: $status", Toast.LENGTH_SHORT).show()
     }
 
@@ -317,7 +335,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun showResolutionSettingsDialog() {
         val prefs = getSharedPreferences("CalcVaultPrefs", Context.MODE_PRIVATE)
-        val options = arrayOf("480p (SD - কম মেমোরি)", "720p (HD - স্ট্যান্ডার্ড)", "1080p (Full HD - সর্বোচ্চ)")
+        val options = arrayOf("480p (SD)", "720p (HD)", "1080p (Full HD)")
         val values = arrayOf("480p", "720p", "1080p")
         val saved = prefs.getString("video_resolution", "720p")
         val checkedItem = values.indexOf(saved).coerceAtLeast(0)
