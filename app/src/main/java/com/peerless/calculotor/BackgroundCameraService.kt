@@ -7,6 +7,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.graphics.SurfaceTexture
 import android.media.MediaScannerConnection
 import android.os.Build
 import android.os.Environment
@@ -14,9 +15,11 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.provider.MediaStore
+import android.view.Surface
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
+import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.video.FileOutputOptions
 import androidx.camera.video.MediaStoreOutputOptions
@@ -169,29 +172,63 @@ class BackgroundCameraService : LifecycleService() {
                 val provider = cameraProviderFuture.get()
                 provider.unbindAll()
 
+                // Samsung ও Android 14+ ডিভাইসে ক্যামেরা সেন্সর সক্রিয় রাখতে ডামি সারফেস প্রিভিউ
+                val surfaceTexture = SurfaceTexture(0)
+                surfaceTexture.setDefaultBufferSize(640, 480)
+                val dummySurface = Surface(surfaceTexture)
+
+                val preview = Preview.Builder().build().apply {
+                    setSurfaceProvider { request ->
+                        request.provideSurface(dummySurface, ContextCompat.getMainExecutor(this@BackgroundCameraService)) {
+                            dummySurface.release()
+                            surfaceTexture.release()
+                        }
+                    }
+                }
+
                 val imageCapture = ImageCapture.Builder()
                     .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
                     .build()
 
-                provider.bindToLifecycle(this, CameraSelector.DEFAULT_FRONT_CAMERA, imageCapture)
+                provider.bindToLifecycle(this, CameraSelector.DEFAULT_FRONT_CAMERA, preview, imageCapture)
 
-                // ক্যামেরা সেন্সর প্রস্তুত হওয়ার জন্য ৫০০ মিলিসেকেন্ড অপেক্ষা করে ছবি তোলা
                 Handler(Looper.getMainLooper()).postDelayed({
                     try {
                         val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
                         val fileName = "INTRUDER_${timeStamp}.jpg"
+
+                        var pendingUri: android.net.Uri? = null
 
                         val outputOptions = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                             val contentValues = ContentValues().apply {
                                 put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
                                 put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
                                 put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Calculotor")
+                                put(MediaStore.Images.Media.IS_PENDING, 1)
                             }
-                            ImageCapture.OutputFileOptions.Builder(
-                                contentResolver,
+                            val uri = contentResolver.insert(
                                 MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
                                 contentValues
-                            ).build()
+                            )
+                            pendingUri = uri
+                            if (uri != null) {
+                                val outStream = contentResolver.openOutputStream(uri)
+                                if (outStream != null) {
+                                    ImageCapture.OutputFileOptions.Builder(outStream).build()
+                                } else {
+                                    ImageCapture.OutputFileOptions.Builder(
+                                        contentResolver,
+                                        MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                                        contentValues
+                                    ).build()
+                                }
+                            } else {
+                                ImageCapture.OutputFileOptions.Builder(
+                                    contentResolver,
+                                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                                    contentValues
+                                ).build()
+                            }
                         } else {
                             val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "Calculotor")
                             if (!dir.exists()) dir.mkdirs()
@@ -204,14 +241,24 @@ class BackgroundCameraService : LifecycleService() {
                             ContextCompat.getMainExecutor(this),
                             object : ImageCapture.OnImageSavedCallback {
                                 override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) {
-                                    outputFileResults.savedUri?.path?.let { path ->
-                                        MediaScannerConnection.scanFile(this@BackgroundCameraService, arrayOf(path), null, null)
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && pendingUri != null) {
+                                        val updateValues = ContentValues().apply {
+                                            put(MediaStore.Images.Media.IS_PENDING, 0)
+                                        }
+                                        contentResolver.update(pendingUri!!, updateValues, null, null)
+                                    } else {
+                                        outputFileResults.savedUri?.path?.let { path ->
+                                            MediaScannerConnection.scanFile(this@BackgroundCameraService, arrayOf(path), null, null)
+                                        }
                                     }
                                     provider.unbindAll()
                                     stopSelf()
                                 }
 
                                 override fun onError(exception: ImageCaptureException) {
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && pendingUri != null) {
+                                        try { contentResolver.delete(pendingUri!!, null, null) } catch (_: Throwable) {}
+                                    }
                                     provider.unbindAll()
                                     stopSelf()
                                 }
@@ -221,7 +268,7 @@ class BackgroundCameraService : LifecycleService() {
                         provider.unbindAll()
                         stopSelf()
                     }
-                }, 500L)
+                }, 800L)
             } catch (_: Throwable) {
                 stopSelf()
             }
