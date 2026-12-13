@@ -24,6 +24,9 @@ import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import java.math.BigDecimal
+import java.math.RoundingMode
+import java.util.Locale
 
 class MainActivity : AppCompatActivity() {
 
@@ -32,8 +35,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnStopRecording: View
 
     private var currentInput = ""
-    private var firstOperand = 0.0
+    private var firstOperand: Double? = null
     private var pendingOperator = ""
+    private var justCalculated = false
 
     private val holdHandler = Handler(Looper.getMainLooper())
     private var isLongHoldTriggered = false
@@ -103,8 +107,26 @@ class MainActivity : AppCompatActivity() {
 
         for ((id, value) in digits) {
             findViewById<Button>(id).setOnClickListener {
-                if (value == "." && currentInput.contains(".")) return@setOnClickListener
-                currentInput += value
+                if (justCalculated) {
+                    currentInput = ""
+                    justCalculated = false
+                }
+                if (value == ".") {
+                    if (currentInput.contains(".")) return@setOnClickListener
+                    currentInput = if (currentInput.isEmpty() || currentInput == "-") {
+                        "${currentInput}0."
+                    } else {
+                        "$currentInput."
+                    }
+                } else {
+                    if (currentInput == "0") {
+                        currentInput = value
+                    } else if (currentInput == "-0") {
+                        currentInput = "-$value"
+                    } else {
+                        currentInput += value
+                    }
+                }
                 tvDisplay.text = currentInput
             }
         }
@@ -113,32 +135,31 @@ class MainActivity : AppCompatActivity() {
             R.id.btnAdd to "+",
             R.id.btnSub to "-",
             R.id.btnMul to "×",
-            R.id.btnDiv to "÷",
-            R.id.btnPercent to "%"
+            R.id.btnDiv to "÷"
         )
 
         for ((id, op) in operators) {
             findViewById<Button>(id).setOnClickListener {
-                if (currentInput.isNotEmpty()) {
-                    firstOperand = currentInput.toDoubleOrNull() ?: 0.0
-                    pendingOperator = op
-                    tvExpression.text = "$currentInput $op"
-                    currentInput = ""
-                }
+                handleOperatorClick(op)
             }
         }
 
+        // আসল ক্যালকুলেটরের মতো % বাটন (যেমন: 200% = 2, এবং 200 + 10% = 220)
+        findViewById<Button>(R.id.btnPercent).setOnClickListener {
+            handlePercentClick()
+        }
+
         findViewById<Button>(R.id.btnClear).setOnClickListener {
-            currentInput = ""
-            firstOperand = 0.0
-            pendingOperator = ""
-            tvDisplay.text = "0"
-            tvExpression.text = ""
+            clearDisplaySilently()
         }
 
         findViewById<Button>(R.id.btnBack).setOnClickListener {
+            if (justCalculated) {
+                justCalculated = false
+            }
             if (currentInput.isNotEmpty()) {
                 currentInput = currentInput.dropLast(1)
+                if (currentInput == "-") currentInput = ""
                 tvDisplay.text = if (currentInput.isEmpty()) "0" else currentInput
             }
         }
@@ -163,12 +184,132 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun handleOperatorClick(op: String) {
+        // শুরুতে মাইনাস চিহ্ন দিয়ে নেগেটিভ সংখ্যা লেখার সুবিধা
+        if (currentInput.isEmpty() && firstOperand == null && op == "-") {
+            currentInput = "-"
+            tvDisplay.text = currentInput
+            return
+        }
+
+        if (currentInput == "-") return
+
+        if (currentInput.isNotEmpty()) {
+            val enteredVal = currentInput.toDoubleOrNull() ?: return
+            if (firstOperand != null && pendingOperator.isNotEmpty()) {
+                // চেইন ক্যালকুলেশন: যেমন 1 + 1 দেওয়ার পর আবার + চাপলে আগে 2 হিসাব হবে
+                val intermediate = compute(firstOperand!!, enteredVal, pendingOperator)
+                if (intermediate == null) {
+                    showMathError()
+                    return
+                }
+                firstOperand = intermediate
+                val formatted = formatNumber(intermediate)
+                tvDisplay.text = formatted
+                tvExpression.text = "$formatted $op"
+            } else {
+                firstOperand = enteredVal
+                tvExpression.text = "${formatNumber(enteredVal)} $op"
+            }
+            pendingOperator = op
+            currentInput = ""
+            justCalculated = false
+        } else if (firstOperand != null) {
+            // ভুল করে + চাপার পর - বা × চাপলে অপারেটর পরিবর্তন হবে
+            pendingOperator = op
+            tvExpression.text = "${formatNumber(firstOperand!!)} $op"
+        }
+    }
+
+    private fun handlePercentClick() {
+        val currentVal = if (currentInput.isNotEmpty() && currentInput != "-") {
+            currentInput.toDoubleOrNull()
+        } else if (justCalculated && firstOperand != null) {
+            firstOperand
+        } else {
+            null
+        } ?: return
+
+        val percentResult = if (firstOperand != null && (pendingOperator == "+" || pendingOperator == "-")) {
+            // যেমন: 500 + 10% চাপলে 10% এর মান হবে 50
+            (firstOperand!! * currentVal) / 100.0
+        } else {
+            // যেমন: 50% চাপলে 0.5 বা 500 × 10% চাপলে 0.1
+            currentVal / 100.0
+        }
+
+        val formatted = formatNumber(percentResult)
+        currentInput = formatted
+        tvDisplay.text = formatted
+        justCalculated = false
+    }
+
+    private fun performNormalCalculation() {
+        if (firstOperand != null && pendingOperator.isNotEmpty()) {
+            val secondVal = if (currentInput.isNotEmpty() && currentInput != "-") {
+                currentInput.toDoubleOrNull() ?: 0.0
+            } else {
+                // সংখ্যা না দিয়ে = চাপলে প্রথম সংখ্যাকেই দ্বিতীয় সংখ্যা ধরবে (যেমন 5 + = দিলে 10)
+                firstOperand!!
+            }
+
+            val result = compute(firstOperand!!, secondVal, pendingOperator)
+            if (result == null) {
+                showMathError()
+                return
+            }
+
+            val formatted = formatNumber(result)
+            tvExpression.text = "${formatNumber(firstOperand!!)} $pendingOperator ${formatNumber(secondVal)} ="
+            tvDisplay.text = formatted
+            currentInput = formatted
+            firstOperand = null
+            pendingOperator = ""
+            justCalculated = true
+        }
+    }
+
+    private fun compute(a: Double, b: Double, op: String): Double? {
+        return when (op) {
+            "+" -> a + b
+            "-" -> a - b
+            "×" -> a * b
+            "÷" -> if (b == 0.0) null else a / b
+            else -> b
+        }
+    }
+
+    private fun formatNumber(value: Double): String {
+        if (value.isNaN() || value.isInfinite()) return "Error"
+        return try {
+            val bd = BigDecimal.valueOf(value)
+                .setScale(8, RoundingMode.HALF_UP)
+                .stripTrailingZeros()
+            if (bd.compareTo(BigDecimal.ZERO) == 0) "0" else bd.toPlainString()
+        } catch (_: Exception) {
+            if (value % 1.0 == 0.0) {
+                value.toLong().toString()
+            } else {
+                String.format(Locale.US, "%.8f", value).trimEnd('0').trimEnd('.')
+            }
+        }
+    }
+
+    private fun showMathError() {
+        currentInput = ""
+        firstOperand = null
+        pendingOperator = ""
+        justCalculated = false
+        tvExpression.text = ""
+        tvDisplay.text = "Error"
+    }
+
     private fun onEqualsHeldForHalfSecond() {
         val code = currentInput.trim()
         val noLockCodes = setOf("123", "234")
         val lockCodes = setOf("345", "456", "567", "678")
 
-        if (pendingOperator.isEmpty()) {
+        if (pendingOperator.isEmpty() && firstOperand == null) {
             if (code in noLockCodes) {
                 executeSecretAction(code)
             } else if (code in lockCodes) {
@@ -235,34 +376,11 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun performNormalCalculation() {
-        if (pendingOperator.isNotEmpty() && currentInput.isNotEmpty()) {
-            val secondOperand = currentInput.toDoubleOrNull() ?: 0.0
-            val result = when (pendingOperator) {
-                "+" -> firstOperand + secondOperand
-                "-" -> firstOperand - secondOperand
-                "×" -> firstOperand * secondOperand
-                "÷" -> if (secondOperand != 0.0) firstOperand / secondOperand else 0.0
-                "%" -> (firstOperand * secondOperand) / 100.0
-                else -> secondOperand
-            }
-
-            val formatted = if (result % 1.0 == 0.0) {
-                result.toLong().toString()
-            } else {
-                String.format("%.4f", result).trimEnd('0').trimEnd('.')
-            }
-
-            tvExpression.text = ""
-            tvDisplay.text = formatted
-            currentInput = formatted
-            pendingOperator = ""
-        }
-    }
-
     private fun clearDisplaySilently() {
         currentInput = ""
+        firstOperand = null
         pendingOperator = ""
+        justCalculated = false
         tvDisplay.text = "0"
         tvExpression.text = ""
     }
