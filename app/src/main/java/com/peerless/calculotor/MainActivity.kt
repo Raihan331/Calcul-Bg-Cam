@@ -144,7 +144,6 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // আসল ক্যালকুলেটরের মতো % বাটন (যেমন: 200% = 2, এবং 200 + 10% = 220)
         findViewById<Button>(R.id.btnPercent).setOnClickListener {
             handlePercentClick()
         }
@@ -185,7 +184,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun handleOperatorClick(op: String) {
-        // শুরুতে মাইনাস চিহ্ন দিয়ে নেগেটিভ সংখ্যা লেখার সুবিধা
         if (currentInput.isEmpty() && firstOperand == null && op == "-") {
             currentInput = "-"
             tvDisplay.text = currentInput
@@ -197,7 +195,6 @@ class MainActivity : AppCompatActivity() {
         if (currentInput.isNotEmpty()) {
             val enteredVal = currentInput.toDoubleOrNull() ?: return
             if (firstOperand != null && pendingOperator.isNotEmpty()) {
-                // চেইন ক্যালকুলেশন: যেমন 1 + 1 দেওয়ার পর আবার + চাপলে আগে 2 হিসাব হবে
                 val intermediate = compute(firstOperand!!, enteredVal, pendingOperator)
                 if (intermediate == null) {
                     showMathError()
@@ -215,26 +212,23 @@ class MainActivity : AppCompatActivity() {
             currentInput = ""
             justCalculated = false
         } else if (firstOperand != null) {
-            // ভুল করে + চাপার পর - বা × চাপলে অপারেটর পরিবর্তন হবে
             pendingOperator = op
             tvExpression.text = "${formatNumber(firstOperand!!)} $op"
         }
     }
 
     private fun handlePercentClick() {
-        val currentVal = if (currentInput.isNotEmpty() && currentInput != "-") {
+        val currentVal = (if (currentInput.isNotEmpty() && currentInput != "-") {
             currentInput.toDoubleOrNull()
         } else if (justCalculated && firstOperand != null) {
             firstOperand
         } else {
             null
-        } ?: return
+        }) ?: return
 
         val percentResult = if (firstOperand != null && (pendingOperator == "+" || pendingOperator == "-")) {
-            // যেমন: 500 + 10% চাপলে 10% এর মান হবে 50
             (firstOperand!! * currentVal) / 100.0
         } else {
-            // যেমন: 50% চাপলে 0.5 বা 500 × 10% চাপলে 0.1
             currentVal / 100.0
         }
 
@@ -249,7 +243,6 @@ class MainActivity : AppCompatActivity() {
             val secondVal = if (currentInput.isNotEmpty() && currentInput != "-") {
                 currentInput.toDoubleOrNull() ?: 0.0
             } else {
-                // সংখ্যা না দিয়ে = চাপলে প্রথম সংখ্যাকেই দ্বিতীয় সংখ্যা ধরবে (যেমন 5 + = দিলে 10)
                 firstOperand!!
             }
 
