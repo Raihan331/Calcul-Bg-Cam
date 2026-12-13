@@ -7,12 +7,10 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.provider.Settings
 import android.view.MotionEvent
 import android.view.View
 import android.widget.Button
@@ -428,19 +426,14 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        if (!Settings.canDrawOverlays(this)) {
-            prefs.edit().putBoolean("intruder_selfie_enabled", true).apply()
-            val overlayIntent = Intent(
-                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                Uri.parse("package:$packageName")
-            )
-            startActivity(overlayIntent)
-            return
-        }
-
         val current = prefs.getBoolean("intruder_selfie_enabled", false)
         val next = !current
         prefs.edit().putBoolean("intruder_selfie_enabled", next).apply()
+        Toast.makeText(
+            this,
+            if (next) "Intruder Selfie: ON" else "Intruder Selfie: OFF",
+            Toast.LENGTH_SHORT
+        ).show()
     }
 
     private fun showResolutionSettingsDialog() {
