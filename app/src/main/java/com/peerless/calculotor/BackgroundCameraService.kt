@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.SurfaceTexture
 import android.media.MediaScannerConnection
+import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.os.Handler
@@ -41,6 +42,7 @@ class BackgroundCameraService : LifecycleService() {
 
     private var activeRecording: Recording? = null
     private var cameraProvider: ProcessCameraProvider? = null
+    private var isTakingSelfie = false
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
@@ -164,7 +166,9 @@ class BackgroundCameraService : LifecycleService() {
 
     private fun captureSilentFrontSelfie() {
         val prefs = getSharedPreferences("CalcVaultPrefs", Context.MODE_PRIVATE)
-        if (prefs.getBoolean("is_recording", false)) return
+        // ভিডিও রেকর্ডিং চললে বা ইতিমধ্যে সেলফি তোলার কাজ চললে নতুন করে শুরু করবে না
+        if (prefs.getBoolean("is_recording", false) || isTakingSelfie) return
+        isTakingSelfie = true
 
         val cameraProviderFuture = ProcessCameraProvider.getInstance(this)
         cameraProviderFuture.addListener({
@@ -192,12 +196,12 @@ class BackgroundCameraService : LifecycleService() {
 
                 provider.bindToLifecycle(this, CameraSelector.DEFAULT_FRONT_CAMERA, preview, imageCapture)
 
+                // ক্যামেরা সেন্সর ও আলো অ্যাডজাস্ট হওয়ার জন্য ২.০ সেকেন্ড (2000ms) অপেক্ষা
                 Handler(Looper.getMainLooper()).postDelayed({
                     try {
                         val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
                         val fileName = "INTRUDER_${timeStamp}.jpg"
-
-                        var pendingUri: android.net.Uri? = null
+                        var pendingUri: Uri? = null
 
                         val outputOptions = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                             val contentValues = ContentValues().apply {
@@ -251,28 +255,38 @@ class BackgroundCameraService : LifecycleService() {
                                             MediaScannerConnection.scanFile(this@BackgroundCameraService, arrayOf(path), null, null)
                                         }
                                     }
-                                    provider.unbindAll()
-                                    stopSelf()
+                                    // ফাইল নিরাপদে সেভ হওয়ার জন্য আরও ১.৫ সেকেন্ড (1500ms) ক্যামেরা চালু রেখে তারপর বন্ধ হবে
+                                    releaseCameraAndStop(provider, 1500L)
                                 }
 
                                 override fun onError(exception: ImageCaptureException) {
                                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && pendingUri != null) {
                                         try { contentResolver.delete(pendingUri!!, null, null) } catch (_: Throwable) {}
                                     }
-                                    provider.unbindAll()
-                                    stopSelf()
+                                    releaseCameraAndStop(provider, 500L)
                                 }
                             }
                         )
                     } catch (_: Throwable) {
-                        provider.unbindAll()
-                        stopSelf()
+                        releaseCameraAndStop(provider, 500L)
                     }
-                }, 800L)
+                }, 2000L)
+
             } catch (_: Throwable) {
+                isTakingSelfie = false
                 stopSelf()
             }
         }, ContextCompat.getMainExecutor(this))
+    }
+
+    private fun releaseCameraAndStop(provider: ProcessCameraProvider, delayMs: Long) {
+        Handler(Looper.getMainLooper()).postDelayed({
+            try {
+                provider.unbindAll()
+            } catch (_: Throwable) {}
+            isTakingSelfie = false
+            stopSelf()
+        }, delayMs)
     }
 
     private fun createNotificationChannel() {
