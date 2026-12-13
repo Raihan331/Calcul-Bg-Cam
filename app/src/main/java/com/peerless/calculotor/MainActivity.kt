@@ -165,11 +165,16 @@ class MainActivity : AppCompatActivity() {
 
     private fun onEqualsHeldForHalfSecond() {
         val code = currentInput.trim()
-        val validCodes = setOf("123", "234", "345", "456", "567", "678")
+        val noLockCodes = setOf("123", "234")
+        val lockCodes = setOf("345", "456", "567", "678")
 
-        if (pendingOperator.isEmpty() && code in validCodes) {
-            promptBiometricOrPassword {
+        if (pendingOperator.isEmpty()) {
+            if (code in noLockCodes) {
                 executeSecretAction(code)
+            } else if (code in lockCodes) {
+                promptBiometricOrPassword {
+                    executeSecretAction(code)
+                }
             }
         }
     }
