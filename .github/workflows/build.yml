@@ -24,37 +24,19 @@ jobs:
         with:
           gradle-version: '8.4'
 
-      - name: Decode or Generate Keystore
-        env:
-          KEYSTORE_B64: ${{ secrets.KEYSTORE_BASE64 }}
+      - name: Decode Keystore from GitHub Secrets
         run: |
-          if [ -n "$KEYSTORE_B64" ]; then
-            echo "Found KEYSTORE_BASE64 secret, decoding..."
-            echo "$KEYSTORE_B64" | base64 --decode > app/release.keystore
-          else
-            echo "No secret found, generating new release.keystore..."
-            keytool -genkeypair -v \
-              -keystore app/release.keystore \
-              -alias calculotorkey906 \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -storepass calculotor906 \
-              -keypass calculotor906 \
-              -dname "CN=PEERLESS, OU=Dev, O=PEERLESS, L=Dhaka, S=Dhaka, C=BD"
-          fi
+          echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 --decode > app/release.keystore
 
       - name: Build Signed Release APK
         env:
-          KEYSTORE_PASSWORD: "calculotor906"
-          KEY_ALIAS: "calculotorkey906"
-          KEY_PASSWORD: "calculotor906"
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: gradle assembleRelease
 
-      - name: Upload Signed APK and Keystore
+      - name: Upload Signed APK
         uses: actions/upload-artifact@v4
         with:
-          name: Calculotor-Release-APK-and-Keystore
-          path: |
-            app/build/outputs/apk/release/app-release.apk
-            app/release.keystore
+          name: Calculotor-Release-APK
+          path: app/build/outputs/apk/release/app-release.apk
