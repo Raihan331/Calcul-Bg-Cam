@@ -33,6 +33,10 @@
             android:name=".MediaVaultActivity"
             android:exported="false" />
 
+        <activity
+            android:name=".SettingsActivity"
+            android:exported="false" />
+
         <receiver
             android:name=".LockScreenAdminReceiver"
             android:label="Calculotor Lock Monitor"
