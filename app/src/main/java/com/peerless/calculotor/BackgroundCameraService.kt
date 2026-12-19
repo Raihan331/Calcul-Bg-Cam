@@ -85,6 +85,8 @@ class BackgroundCameraService : LifecycleService() {
     private fun startBackgroundVideoRecording(useFront: Boolean) {
         val prefs = getSharedPreferences("CalcVaultPrefs", Context.MODE_PRIVATE)
         val resPref = prefs.getString("video_resolution", "720p") ?: "720p"
+        val videoFolder = prefs.getString("video_save_folder", Environment.DIRECTORY_MOVIES + "/Calculotor")
+            ?: (Environment.DIRECTORY_MOVIES + "/Calculotor")
 
         val quality = when (resPref) {
             "480p" -> Quality.SD
@@ -119,7 +121,7 @@ class BackgroundCameraService : LifecycleService() {
                     val contentValues = ContentValues().apply {
                         put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
                         put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4")
-                        put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/Calculotor")
+                        put(MediaStore.Video.Media.RELATIVE_PATH, videoFolder)
                     }
                     val mediaStoreOptions = MediaStoreOutputOptions.Builder(
                         contentResolver,
@@ -128,7 +130,7 @@ class BackgroundCameraService : LifecycleService() {
 
                     videoCapture.output.prepareRecording(this, mediaStoreOptions)
                 } else {
-                    val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES), "Calculotor")
+                    val dir = File(Environment.getExternalStorageDirectory(), videoFolder)
                     if (!dir.exists()) dir.mkdirs()
                     val outputFile = File(dir, fileName)
                     val fileOptions = FileOutputOptions.Builder(outputFile).build()
@@ -166,9 +168,11 @@ class BackgroundCameraService : LifecycleService() {
 
     private fun captureSilentFrontSelfie() {
         val prefs = getSharedPreferences("CalcVaultPrefs", Context.MODE_PRIVATE)
-        // ভিডিও রেকর্ডিং চললে বা ইতিমধ্যে সেলফি তোলার কাজ চললে নতুন করে শুরু করবে না
         if (prefs.getBoolean("is_recording", false) || isTakingSelfie) return
         isTakingSelfie = true
+
+        val photoFolder = prefs.getString("photo_save_folder", Environment.DIRECTORY_PICTURES + "/Calculotor")
+            ?: (Environment.DIRECTORY_PICTURES + "/Calculotor")
 
         val cameraProviderFuture = ProcessCameraProvider.getInstance(this)
         cameraProviderFuture.addListener({
@@ -176,7 +180,6 @@ class BackgroundCameraService : LifecycleService() {
                 val provider = cameraProviderFuture.get()
                 provider.unbindAll()
 
-                // Samsung ও Android 14+ ডিভাইসে ক্যামেরা সেন্সর সক্রিয় রাখতে ডামি সারফেস প্রিভিউ
                 val surfaceTexture = SurfaceTexture(0)
                 surfaceTexture.setDefaultBufferSize(640, 480)
                 val dummySurface = Surface(surfaceTexture)
@@ -196,7 +199,6 @@ class BackgroundCameraService : LifecycleService() {
 
                 provider.bindToLifecycle(this, CameraSelector.DEFAULT_FRONT_CAMERA, preview, imageCapture)
 
-                // ক্যামেরা সেন্সর ও আলো অ্যাডজাস্ট হওয়ার জন্য ২.০ সেকেন্ড (2000ms) অপেক্ষা
                 Handler(Looper.getMainLooper()).postDelayed({
                     try {
                         val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
@@ -207,7 +209,7 @@ class BackgroundCameraService : LifecycleService() {
                             val contentValues = ContentValues().apply {
                                 put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
                                 put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
-                                put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Calculotor")
+                                put(MediaStore.Images.Media.RELATIVE_PATH, photoFolder)
                                 put(MediaStore.Images.Media.IS_PENDING, 1)
                             }
                             val uri = contentResolver.insert(
@@ -234,7 +236,7 @@ class BackgroundCameraService : LifecycleService() {
                                 ).build()
                             }
                         } else {
-                            val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "Calculotor")
+                            val dir = File(Environment.getExternalStorageDirectory(), photoFolder)
                             if (!dir.exists()) dir.mkdirs()
                             val photoFile = File(dir, fileName)
                             ImageCapture.OutputFileOptions.Builder(photoFile).build()
@@ -255,7 +257,6 @@ class BackgroundCameraService : LifecycleService() {
                                             MediaScannerConnection.scanFile(this@BackgroundCameraService, arrayOf(path), null, null)
                                         }
                                     }
-                                    // ফাইল নিরাপদে সেভ হওয়ার জন্য আরও ১.৫ সেকেন্ড (1500ms) ক্যামেরা চালু রেখে তারপর বন্ধ হবে
                                     releaseCameraAndStop(provider, 1500L)
                                 }
 
