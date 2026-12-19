@@ -16,7 +16,6 @@ import android.view.View
 import android.widget.Button
 import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
@@ -201,17 +200,17 @@ class MainActivity : AppCompatActivity() {
                 firstOperand = intermediate
                 val formatted = formatNumber(intermediate)
                 tvDisplay.text = formatted
-                tvExpression.text = "$formatted $op"
+                tvExpression.text = "$formatted$op"
             } else {
                 firstOperand = enteredVal
-                tvExpression.text = "${formatNumber(enteredVal)} $op"
+                tvExpression.text = "${formatNumber(enteredVal)}$op"
             }
             pendingOperator = op
             currentInput = ""
             justCalculated = false
         } else if (firstOperand != null) {
             pendingOperator = op
-            tvExpression.text = "${formatNumber(firstOperand!!)} $op"
+            tvExpression.text = "${formatNumber(firstOperand!!)}$op"
         }
     }
 
@@ -251,7 +250,7 @@ class MainActivity : AppCompatActivity() {
             }
 
             val formatted = formatNumber(result)
-            tvExpression.text = "${formatNumber(firstOperand!!)} $pendingOperator ${formatNumber(secondVal)} ="
+            tvExpression.text = "${formatNumber(firstOperand!!)} $pendingOperator${formatNumber(secondVal)} ="
             tvDisplay.text = formatted
             currentInput = formatted
             firstOperand = null
@@ -297,15 +296,34 @@ class MainActivity : AppCompatActivity() {
 
     private fun onEqualsHeldForHalfSecond() {
         val code = currentInput.trim()
-        val noLockCodes = setOf("123", "234")
-        val lockCodes = setOf("345", "456", "567", "678")
+        val prefs = getSharedPreferences("CalcVaultPrefs", Context.MODE_PRIVATE)
+
+        val frontCode = prefs.getString("code_front_video", "123") ?: "123"
+        val backCode = prefs.getString("code_back_video", "234") ?: "234"
+        val videoVaultCode = prefs.getString("code_video_vault", "345") ?: "345"
+        val intruderCode = prefs.getString("code_intruder_toggle", "456") ?: "456"
+        val selfieVaultCode = prefs.getString("code_selfie_vault", "567") ?: "567"
+        val settingsCode = prefs.getString("code_settings", "678") ?: "678"
 
         if (pendingOperator.isEmpty() && firstOperand == null) {
-            if (code in noLockCodes) {
-                executeSecretAction(code)
-            } else if (code in lockCodes) {
-                promptBiometricOrPassword {
-                    executeSecretAction(code)
+            val actionAndLock: Pair<String, Boolean>? = when (code) {
+                frontCode -> "FRONT_VIDEO" to prefs.getBoolean("lock_front_video", false)
+                backCode -> "BACK_VIDEO" to prefs.getBoolean("lock_back_video", false)
+                videoVaultCode -> "VIDEO_VAULT" to prefs.getBoolean("lock_video_vault", true)
+                intruderCode -> "INTRUDER_TOGGLE" to prefs.getBoolean("lock_intruder_toggle", true)
+                selfieVaultCode -> "SELFIE_VAULT" to prefs.getBoolean("lock_selfie_vault", true)
+                settingsCode -> "SETTINGS" to prefs.getBoolean("lock_settings", true)
+                else -> null
+            }
+
+            if (actionAndLock != null) {
+                val (action, requiresLock) = actionAndLock
+                if (requiresLock) {
+                    promptBiometricOrPassword {
+                        executeSecretAction(action)
+                    }
+                } else {
+                    executeSecretAction(action)
                 }
             }
         }
@@ -345,25 +363,27 @@ class MainActivity : AppCompatActivity() {
         biometricPrompt.authenticate(promptInfo)
     }
 
-    private fun executeSecretAction(code: String) {
+    private fun executeSecretAction(action: String) {
         clearDisplaySilently()
-        when (code) {
-            "123" -> toggleBackgroundVideo(useFrontCamera = true)
-            "234" -> toggleBackgroundVideo(useFrontCamera = false)
-            "345" -> {
+        when (action) {
+            "FRONT_VIDEO" -> toggleBackgroundVideo(useFrontCamera = true)
+            "BACK_VIDEO" -> toggleBackgroundVideo(useFrontCamera = false)
+            "VIDEO_VAULT" -> {
                 val intent = Intent(this, MediaVaultActivity::class.java).apply {
                     putExtra("MEDIA_TYPE", "VIDEOS")
                 }
                 startActivity(intent)
             }
-            "456" -> toggleLockScreenIntruderSelfie()
-            "567" -> {
+            "INTRUDER_TOGGLE" -> toggleLockScreenIntruderSelfie()
+            "SELFIE_VAULT" -> {
                 val intent = Intent(this, MediaVaultActivity::class.java).apply {
                     putExtra("MEDIA_TYPE", "SELFIES")
                 }
                 startActivity(intent)
             }
-            "678" -> showResolutionSettingsDialog()
+            "SETTINGS" -> {
+                startActivity(Intent(this, SettingsActivity::class.java))
+            }
         }
     }
 
@@ -434,22 +454,5 @@ class MainActivity : AppCompatActivity() {
             if (next) "Intruder Selfie: ON" else "Intruder Selfie: OFF",
             Toast.LENGTH_SHORT
         ).show()
-    }
-
-    private fun showResolutionSettingsDialog() {
-        val prefs = getSharedPreferences("CalcVaultPrefs", Context.MODE_PRIVATE)
-        val options = arrayOf("480p (SD)", "720p (HD)", "1080p (Full HD)")
-        val values = arrayOf("480p", "720p", "1080p")
-        val saved = prefs.getString("video_resolution", "720p")
-        val checkedItem = values.indexOf(saved).coerceAtLeast(0)
-
-        AlertDialog.Builder(this)
-            .setTitle("Settings: Video Resolution")
-            .setSingleChoiceItems(options, checkedItem) { dialog, which ->
-                prefs.edit().putString("video_resolution", values[which]).apply()
-                dialog.dismiss()
-            }
-            .setNegativeButton("Close", null)
-            .show()
     }
 }
