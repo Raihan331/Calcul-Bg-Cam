@@ -2,6 +2,7 @@ package com.peerless.calculotor
 
 import android.app.Dialog
 import android.content.ContentUris
+import android.content.Context
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -34,6 +35,9 @@ class MediaVaultActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
 
         mediaType = intent.getStringExtra("MEDIA_TYPE") ?: "VIDEOS"
+        val prefs = getSharedPreferences("CalcVaultPrefs", Context.MODE_PRIVATE)
+        val videoCode = prefs.getString("code_video_vault", "345") ?: "345"
+        val selfieCode = prefs.getString("code_selfie_vault", "567") ?: "567"
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -50,7 +54,7 @@ class MediaVaultActivity : AppCompatActivity() {
         }
 
         tvHeader = TextView(this).apply {
-            text = if (mediaType == "VIDEOS") "  Saved Videos (345)" else "  Intruder Selfies (567)"
+            text = if (mediaType == "VIDEOS") "  Saved Videos ($videoCode)" else "  Intruder Selfies ($selfieCode)"
             textSize = 20f
         }
 
@@ -67,6 +71,14 @@ class MediaVaultActivity : AppCompatActivity() {
 
     private fun loadMediaFromInternalStorage() {
         mediaItems.clear()
+        val prefs = getSharedPreferences("CalcVaultPrefs", Context.MODE_PRIVATE)
+        val savedFolder = if (mediaType == "VIDEOS") {
+            prefs.getString("video_save_folder", "${Environment.DIRECTORY_MOVIES}/Calculotor")
+                ?: "${Environment.DIRECTORY_MOVIES}/Calculotor"
+        } else {
+            prefs.getString("photo_save_folder", "${Environment.DIRECTORY_PICTURES}/Calculotor")
+                ?: "${Environment.DIRECTORY_PICTURES}/Calculotor"
+        }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val collection = if (mediaType == "VIDEOS") {
@@ -75,11 +87,7 @@ class MediaVaultActivity : AppCompatActivity() {
                 MediaStore.Images.Media.EXTERNAL_CONTENT_URI
             }
 
-            val folderPath = if (mediaType == "VIDEOS") {
-                "${Environment.DIRECTORY_MOVIES}/Calculotor%"
-            } else {
-                "${Environment.DIRECTORY_PICTURES}/Calculotor%"
-            }
+            val folderPath = "${savedFolder}%"
 
             val projection = arrayOf(
                 MediaStore.MediaColumns._ID,
@@ -104,11 +112,7 @@ class MediaVaultActivity : AppCompatActivity() {
                 }
             }
         } else {
-            val dir = if (mediaType == "VIDEOS") {
-                File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES), "Calculotor")
-            } else {
-                File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "Calculotor")
-            }
+            val dir = File(Environment.getExternalStorageDirectory(), savedFolder)
             if (dir.exists()) {
                 dir.listFiles()?.sortedByDescending { it.lastModified() }?.forEach { file ->
                     mediaItems.add(MediaItem(file.name, Uri.fromFile(file), file.length() / 1024))
